@@ -1,13 +1,14 @@
 
 import os
 import json
+import time
 import urllib.request
 import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 
 API_KEY = os.environ.get("GEMINI_API_KEY")
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+MODEL = "gemini-3.8-flash"
 
 if not API_KEY:
     raise RuntimeError("GEMINI_API_KEY is missing!")
@@ -21,7 +22,7 @@ YouTube content writer.
 Create one original Islamic educational content package.
 
 Include:
-1. A unique topic.
+1. A unique Islamic topic.
 2. A 45-60 second YouTube Shorts script.
 3. A 5-8 minute Long Video script.
 4. Scene-by-scene visual prompts.
@@ -31,19 +32,18 @@ Include:
 
 STRICT RULES:
 - Never invent Quran verses or Hadith.
-- Never invent source references or authenticity grades.
-- Distinguish verified references from unverified claims.
-- Mark all religious references as NEEDS_REVIEW.
-- Do not present AI-generated historical details as facts.
+- Never invent source references.
+- Mark religious references as NEEDS_REVIEW.
+- Do not present uncertain historical details as facts.
 - Never depict Prophets.
 - Use natural, engaging Bangla.
-- Create original and educational content.
+- Create original educational content.
 
 Output in clear Markdown.
 """
 
 url = (
-    f"https://generativelanguage.googleapis.com/"
+    "https://generativelanguage.googleapis.com/"
     f"v1beta/models/{MODEL}:generateContent"
     f"?key={API_KEY}"
 )
@@ -51,35 +51,58 @@ url = (
 payload = {
     "contents": [{
         "parts": [{"text": prompt}]
-    }]
+    }],
+    "generationConfig": {
+        "maxOutputTokens": 6000
+    }
 }
 
-request = urllib.request.Request(
-    url,
-    data=json.dumps(payload).encode("utf-8"),
-    headers={"Content-Type": "application/json"},
-    method="POST"
-)
+data = json.dumps(payload).encode("utf-8")
 
-try:
-    with urllib.request.urlopen(request, timeout=120) as response:
-        result = json.loads(response.read().decode("utf-8"))
+for attempt in range(1, 6):
+    try:
+        print(f"Gemini request attempt {attempt}/5")
 
-    text = result["candidates"][0]["content"]["parts"][0]["text"]
+        req = urllib.request.Request(
+            url,
+            data=data,
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
 
-    output_dir = Path("output")
-    output_dir.mkdir(exist_ok=True)
+        with urllib.request.urlopen(req, timeout=120) as response:
+            result = json.loads(response.read().decode("utf-8"))
 
-    output_file = output_dir / f"islamic_script_{today}.md"
-    output_file.write_text(text, encoding="utf-8")
+        text = result["candidates"][0]["content"]["parts"][0]["text"]
 
-    print("SUCCESS: Islamic script generated!")
-    print(f"Saved: {output_file}")
+        output_dir = Path("output")
+        output_dir.mkdir(exist_ok=True)
 
-except urllib.error.HTTPError as error:
-    print("Gemini API Error:", error.code)
-    print(error.read().decode("utf-8"))
-    raise
-except Exception as error:
-    print("Generation failed:", str(error))
-    raise
+        output_file = output_dir / f"islamic_script_{today}.md"
+        output_file.write_text(text, encoding="utf-8")
+
+        print("SUCCESS: Islamic script generated!")
+        print(f"Saved: {output_file}")
+        break
+
+    except urllib.error.HTTPError as error:
+        error_body = error.read().decode("utf-8", errors="replace")
+        print(f"HTTP Error: {error.code}")
+        print(error_body[:2000])
+
+        if error.code not in (429, 500, 502, 503, 504):
+            raise
+
+        if attempt == 5:
+            raise RuntimeError("Gemini unavailable after 5 attempts")
+
+    except (urllib.error.URLError, TimeoutError) as error:
+        print("Connection error:", error)
+
+        if attempt == 5:
+            raise
+
+    if attempt < 5:
+        wait = attempt * 15
+        print(f"Retrying in {wait} seconds...")
+        time.sleep(wait)
