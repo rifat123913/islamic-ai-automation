@@ -1,0 +1,38 @@
+
+name: Daily Islamic Script Generator
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 4 * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Generate Islamic Script
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python generate_script.py
+
+      - name: Save Generated Script
+        run: |
+          git config user.name "Islamic AI Bot"
+          git config user.email "actions@github.com"
+          git add output/
+          git diff --cached --quiet || (
+            git commit -m "Generate daily Islamic script"
+            git push
+          )
